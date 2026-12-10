@@ -1,5 +1,8 @@
 
-const API_URL = 'http://localhost:5000/api'
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+
+// Used to construct image URLs in App.jsx
+export const API_BASE = API_URL.replace(/\/api\/?$/, '')
 
 // Fetch all shoutouts
 export async function getPosts() {

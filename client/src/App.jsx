@@ -4,11 +4,10 @@ import {
   getPosts,
   createPost,
   likePost,
-  deletePost
+  deletePost,
+  API_BASE
 } from './api'
 import './App.css'
-
-const API_BASE = 'http://localhost:5000'
 
 function App() {
   const [author, setAuthor] = useState('')
