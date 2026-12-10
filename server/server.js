@@ -16,14 +16,18 @@ const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
 const app = express()
-const PORT = 5000
+const PORT = process.env.PORT || 5000
+
+// Render Persistent Disk: /var/data
+// Local development: server folder
+const storageDir = process.env.STORAGE_DIR || __dirname
 
 // ------------------------------------
 // CREATE REQUIRED FOLDERS
 // ------------------------------------
 
-const dataDir = path.join(__dirname, 'data')
-const uploadDir = path.join(__dirname, 'uploads')
+const dataDir = path.join(storageDir, 'data')
+const uploadDir = path.join(storageDir, 'uploads')
 
 fs.mkdirSync(dataDir, { recursive: true })
 fs.mkdirSync(uploadDir, { recursive: true })
@@ -38,6 +42,11 @@ app.use(express.json())
 // Serve uploaded images
 app.use('/uploads', express.static(uploadDir))
 
+// Health check
+app.get('/health', (req, res) => {
+  res.status(200).json({ status: 'OK' })
+})
+
 // ------------------------------------
 // SQLITE DATABASE
 // ------------------------------------
@@ -45,6 +54,8 @@ app.use('/uploads', express.static(uploadDir))
 const db = new Database(
   path.join(dataDir, 'shoutouts.db')
 )
+
+db.pragma('journal_mode = WAL')
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS posts (
@@ -83,9 +94,7 @@ const storage = multer.diskStorage({
       extension = '.webp'
     }
 
-    const uniqueName = crypto.randomUUID() + extension
-
-    callback(null, uniqueName)
+    callback(null, crypto.randomUUID() + extension)
   }
 })
 
@@ -99,9 +108,7 @@ const upload = multer({
   fileFilter: (req, file, callback) => {
     if (!allowedMimeTypes.includes(file.mimetype)) {
       return callback(
-        new Error(
-          'Only PNG, JPG, and WEBP images are allowed.'
-        )
+        new Error('Only PNG, JPG, and WEBP images are allowed.')
       )
     }
 
@@ -120,7 +127,6 @@ app.post('/api/posts', upload.single('image'), (req, res) => {
   try {
     const { author, message } = req.body
 
-    // Validate author and message
     if (
       typeof author !== 'string' ||
       typeof message !== 'string' ||
@@ -138,14 +144,12 @@ app.post('/api/posts', upload.single('image'), (req, res) => {
       })
     }
 
-    // Check image
     if (!req.file) {
       return res.status(400).json({
         error: 'Please upload an image.'
       })
     }
 
-    // Insert into database
     const result = db.prepare(`
       INSERT INTO posts (
         author,
@@ -161,7 +165,6 @@ app.post('/api/posts', upload.single('image'), (req, res) => {
       new Date().toISOString()
     )
 
-    // Get newly created post
     const newPost = db.prepare(`
       SELECT * FROM posts
       WHERE id = ?
@@ -172,7 +175,6 @@ app.post('/api/posts', upload.single('image'), (req, res) => {
   } catch (error) {
     console.error('Error creating shoutout:', error)
 
-    // Clean up uploaded file if saving fails
     if (req.file && fs.existsSync(req.file.path)) {
       fs.unlinkSync(req.file.path)
     }
@@ -264,7 +266,6 @@ app.delete('/api/posts/:id', (req, res) => {
       })
     }
 
-    // Find post
     const post = db.prepare(`
       SELECT * FROM posts
       WHERE id = ?
@@ -276,13 +277,11 @@ app.delete('/api/posts/:id', (req, res) => {
       })
     }
 
-    // Delete database record
     db.prepare(`
       DELETE FROM posts
       WHERE id = ?
     `).run(id)
 
-    // Delete associated image
     const imagePath = path.join(uploadDir, post.image)
 
     if (fs.existsSync(imagePath)) {
@@ -334,6 +333,7 @@ app.use((error, req, res, next) => {
 // START SERVER
 // ------------------------------------
 
-app.listen(PORT, () => {
-  console.log(`Backend running at http://localhost:${PORT}`)
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Backend running on port ${PORT}`)
+  console.log(`Storage directory: ${storageDir}`)
 })
