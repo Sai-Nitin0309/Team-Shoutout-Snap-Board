@@ -1,5 +1,5 @@
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   getPosts,
   createPost,
@@ -21,6 +21,11 @@ function App() {
   const [error, setError] = useState('')
 
   const [showBoard, setShowBoard] = useState(false)
+
+  // Camera states
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const videoRef = useRef(null)
+  const cameraStreamRef = useRef(null)
 
   // Fetch all shoutouts
   async function loadPosts() {
@@ -51,6 +56,106 @@ function App() {
 
     return () => URL.revokeObjectURL(url)
   }, [image])
+
+  // Attach camera stream to video
+  useEffect(() => {
+    if (cameraOpen && videoRef.current && cameraStreamRef.current) {
+      videoRef.current.srcObject = cameraStreamRef.current
+    }
+  }, [cameraOpen])
+
+  // Stop camera
+  function stopCamera() {
+    if (cameraStreamRef.current) {
+      cameraStreamRef.current.getTracks().forEach(track => track.stop())
+      cameraStreamRef.current = null
+    }
+
+    if (videoRef.current) {
+      videoRef.current.srcObject = null
+    }
+
+    setCameraOpen(false)
+  }
+
+  // Release camera when component is removed
+  useEffect(() => {
+    return () => {
+      if (cameraStreamRef.current) {
+        cameraStreamRef.current.getTracks().forEach(track => track.stop())
+      }
+    }
+  }, [])
+
+  // Open camera
+  async function startCamera() {
+    setError('')
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError('Camera access is not supported. Please use HTTPS or a supported browser.')
+      return
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' }
+        },
+        audio: false
+      })
+
+      cameraStreamRef.current = stream
+      setCameraOpen(true)
+    } catch (err) {
+      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+        setError('Camera permission denied. Please allow camera access in your browser.')
+      } else if (err.name === 'NotFoundError') {
+        setError('No camera was found on this device.')
+      } else {
+        setError('Unable to open camera. Please check your camera permissions.')
+      }
+    }
+  }
+
+  // Capture photo
+  function capturePhoto() {
+    const video = videoRef.current
+
+    if (!video || !video.videoWidth) {
+      setError('Camera is not ready. Please try again.')
+      return
+    }
+
+    const canvas = document.createElement('canvas')
+
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+
+    const context = canvas.getContext('2d')
+    context.drawImage(video, 0, 0, canvas.width, canvas.height)
+
+    canvas.toBlob(blob => {
+      if (!blob) {
+        setError('Unable to capture photo. Please try again.')
+        return
+      }
+
+      const file = new File(
+        [blob],
+        `shoutout-${Date.now()}.jpg`,
+        { type: 'image/jpeg' }
+      )
+
+      if (file.size > 5 * 1024 * 1024) {
+        setError('Captured image is larger than 5 MB. Please try again.')
+        return
+      }
+
+      setImage(file)
+      setError('')
+      stopCamera()
+    }, 'image/jpeg', 0.85)
+  }
 
   // Validate selected image
   function handleImageChange(event) {
@@ -91,7 +196,7 @@ function App() {
     setError('')
 
     if (!author.trim() || !message.trim() || !image) {
-      setError('Please enter your name, message and select an image.')
+      setError('Please enter your name, message and select or capture an image.')
       return
     }
 
@@ -286,8 +391,9 @@ function App() {
               />
             </label>
 
+            {/* GALLERY UPLOAD */}
             <label>
-              Add a photo (PNG, JPG, WEBP - Max 5 MB)
+              Upload a photo (PNG, JPG, WEBP - Max 5 MB)
 
               <input
                 type="file"
@@ -296,6 +402,56 @@ function App() {
               />
             </label>
 
+            {/* CAMERA FEATURE */}
+            <div className="camera-section">
+
+              <button
+                type="button"
+                className="camera-button"
+                onClick={startCamera}
+                disabled={cameraOpen}
+              >
+                📸 Open Camera
+              </button>
+
+              {cameraOpen && (
+                <div className="camera-preview">
+
+                  <h3>Camera Preview</h3>
+
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className="camera-video"
+                  />
+
+                  <div className="camera-actions">
+
+                    <button
+                      type="button"
+                      onClick={capturePhoto}
+                    >
+                      📷 Capture Photo
+                    </button>
+
+                    <button
+                      type="button"
+                      className="remove-button"
+                      onClick={stopCamera}
+                    >
+                      Close Camera
+                    </button>
+
+                  </div>
+
+                </div>
+              )}
+
+            </div>
+
+            {/* IMAGE PREVIEW */}
             {preview && (
               <div className="preview">
 
@@ -303,7 +459,7 @@ function App() {
 
                 <img
                   src={preview}
-                  alt="Selected preview"
+                  alt="Selected or captured preview"
                 />
 
                 <button
@@ -312,6 +468,13 @@ function App() {
                   onClick={() => setImage(null)}
                 >
                   Remove Image
+                </button>
+
+                <button
+                  type="button"
+                  onClick={startCamera}
+                >
+                  📸 Retake Photo
                 </button>
 
               </div>
